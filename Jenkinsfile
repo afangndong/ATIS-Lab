@@ -88,6 +88,25 @@ pipeline {
             }
         }
 
+        stage('Security-Scan') {
+            when { expression { !env.REQUESTED_VERSION } }
+            environment { TRIVY_CACHE_DIR = '/var/jenkins_home/trivy-cache' }
+            steps {
+                sh '''
+                    rm -rf .scan
+                    # Repo: Geheimnisse und Konfiguration, vorerst nur Bericht
+                    trivy fs --scanners secret,misconfig --skip-dirs .venv --skip-dirs dist --exit-code 0 .
+                    # Abhaengigkeiten des Releases: bricht bei HIGH/CRITICAL ab
+                    V=$(cat dist/version.txt)
+                    .venv/bin/pip install --quiet --no-index \
+                    --find-links "dist/atis-demo-$V/wheelhouse" --target .scan "atis-demo==$V"
+                    trivy rootfs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 .scan
+                '''
+            }
+        }
+
+
+
         stage('Nach Nexus veroeffentlichen') {
             when { expression { !env.REQUESTED_VERSION } }
             steps {

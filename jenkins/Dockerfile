@@ -9,6 +9,7 @@ RUN apt-get update \
  && /opt/ansible/bin/pip install --no-cache-dir "ansible-core>=2.17" \
  && ln -s /opt/ansible/bin/ansible* /usr/local/bin/ \
  && git config --system --add safe.directory '*'
+COPY --from=aquasec/trivy:0.76.2 /usr/local/bin/trivy /usr/local/bin/trivy
 USER jenkins
 
 COPY plugins.txt /usr/share/jenkins/ref/plugins.txt

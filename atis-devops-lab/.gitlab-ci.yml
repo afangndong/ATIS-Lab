@@ -1,0 +1,23 @@
+# Zum Vergleich: dieselbe CI in GitLab (Build und Deploy macht im Lab Jenkins).
+stages: [test, build]
+
+default:
+  image: python:3.12-slim
+
+test:
+  stage: test
+  script:
+    - pip install -e ".[dev]"
+    - ruff check src tests scripts
+    - pytest --junitxml=junit.xml
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
+
+build:
+  stage: build
+  script:
+    - python scripts/build_release.py --build-number "$CI_PIPELINE_IID"
+  artifacts:
+    paths: [dist/*.tar.gz*]

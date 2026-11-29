@@ -1,0 +1,57 @@
+name: atis-lab
+
+x-customer: &customer
+  build: ./customer
+  init: true
+  restart: unless-stopped
+  volumes:
+    - ./secrets/deploy_key.pub:/run/lab/deploy_key.pub:ro
+
+services:
+  jenkins:
+    build:
+      context: ./jenkins
+      args:
+        JENKINS_IMAGE: ${JENKINS_IMAGE:-jenkins/jenkins:lts-jdk21}
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+      CASC_JENKINS_CONFIG: /run/lab/jenkins.yaml
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?make setup ausfuehren}
+      NEXUS_CI_PASSWORD: ${NEXUS_CI_PASSWORD:?make setup ausfuehren}
+      NEXUS_READER_PASSWORD: ${NEXUS_READER_PASSWORD:?make setup ausfuehren}
+      GIT_REPO_URL: ${GIT_REPO_URL:-file:///repo}
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - ./jenkins/jenkins.yaml:/run/lab/jenkins.yaml:ro
+      - ./secrets/deploy_key:/run/lab/deploy_key:ro
+      - ./:/repo:ro
+
+  nexus:
+    image: ${NEXUS_IMAGE:-sonatype/nexus3:latest}
+    restart: unless-stopped
+    ports: ["127.0.0.1:8081:8081"]
+    environment:
+      NEXUS_SECURITY_RANDOMPASSWORD: "false"
+      INSTALL4J_ADD_VM_PARAMS: >-
+        -Xms1g -Xmx1g -XX:MaxDirectMemorySize=1g
+        -Djava.util.prefs.userRoot=/nexus-data/javaprefs
+    volumes:
+      - nexus_data:/nexus-data
+
+  kunde-test:
+    <<: *customer
+    hostname: kunde-test
+    ports: ["127.0.0.1:8001:8000"]
+
+  kunde-prod:
+    <<: *customer
+    hostname: kunde-prod
+    ports: ["127.0.0.1:8002:8000"]
+
+volumes:
+  jenkins_home:
+  nexus_data:

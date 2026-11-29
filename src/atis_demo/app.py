@@ -50,6 +50,11 @@ def metrics():
         f'atis_demo_build_info{{version="{__version__}"}} 1\n'
     )
 
+@app.get("/api/ping")
+def ping():
+    return {"pong": True}
+
+
 
 def main():
     host = os.environ.get("APP_HOST", "0.0.0.0")

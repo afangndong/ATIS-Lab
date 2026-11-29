@@ -36,3 +36,7 @@ def test_index_shows_environment(monkeypatch):
 
 def test_metrics():
     assert "atis_demo_requests_total" in get("/metrics")["body"]
+
+
+def test_ping():
+    assert json.loads(get("/api/ping")["body"]) == {"pong": True}

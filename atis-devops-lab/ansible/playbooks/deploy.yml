@@ -1,8 +1,0 @@
----
-- name: Release auf Kundensysteme ausrollen
-  hosts: "{{ target | default('test') }}"
-  gather_facts: false
-  serial: 1                 # Rolling: ein Host nach dem anderen
-  any_errors_fatal: true    # beim ersten Fehler abbrechen
-  roles:
-    - atis_app

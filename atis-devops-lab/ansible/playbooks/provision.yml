@@ -1,0 +1,22 @@
+---
+- name: Neues Kundensystem vorbereiten (Provisionierung)
+  hosts: "{{ target | default('all') }}"
+  become: true
+  tasks:
+    - name: Benoetigte Pakete installieren
+      ansible.builtin.apt:
+        name: [python3, python3-venv, tar, gzip]
+        state: present
+
+    - name: Anwendungsbenutzer anlegen
+      ansible.builtin.user:
+        name: deploy
+        shell: /bin/bash
+
+    - name: Anwendungsverzeichnis anlegen
+      ansible.builtin.file:
+        path: /opt/atis-demo
+        state: directory
+        owner: deploy
+        group: deploy
+        mode: "0750"

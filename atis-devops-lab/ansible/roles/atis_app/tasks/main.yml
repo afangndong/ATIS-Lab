@@ -1,0 +1,156 @@
+---
+- name: Eingaben pruefen
+  ansible.builtin.assert:
+    that:
+      - app_version is defined
+      - app_version is match('^\d+(\.\d+){3}$')
+    fail_msg: "app_version fehlt oder ist ungueltig (Beispiel: 1.0.0.5)"
+
+- name: Pfade setzen
+  ansible.builtin.set_fact:
+    release_dir: "{{ app_base_dir }}/releases/{{ app_version }}"
+    current_link: "{{ app_base_dir }}/current"
+    bundle_name: "{{ app_name }}-{{ app_version }}.tar.gz"
+
+- name: Verzeichnisse anlegen
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ release_dir }}"
+    - "{{ app_base_dir }}/shared"
+    - "{{ app_base_dir }}/downloads"
+    - "{{ app_base_dir }}/bin"
+
+- name: Pruefsumme aus Nexus lesen
+  ansible.builtin.uri:
+    url: "{{ nexus_url }}/repository/{{ nexus_repo }}/{{ app_name }}/{{ app_version }}/{{ bundle_name }}.sha256"
+    url_username: "{{ nexus_user }}"
+    url_password: "{{ nexus_password }}"
+    force_basic_auth: true
+    return_content: true
+  register: checksum
+  no_log: true
+
+- name: Bundle laden und Pruefsumme verifizieren
+  ansible.builtin.get_url:
+    url: "{{ nexus_url }}/repository/{{ nexus_repo }}/{{ app_name }}/{{ app_version }}/{{ bundle_name }}"
+    dest: "{{ app_base_dir }}/downloads/{{ bundle_name }}"
+    checksum: "sha256:{{ checksum.content | trim }}"
+    url_username: "{{ nexus_user }}"
+    url_password: "{{ nexus_password }}"
+    force_basic_auth: true
+    mode: "0640"
+  no_log: true
+
+- name: Bundle entpacken
+  ansible.builtin.unarchive:
+    src: "{{ app_base_dir }}/downloads/{{ bundle_name }}"
+    dest: "{{ release_dir }}"
+    remote_src: true
+    creates: "{{ release_dir }}/manifest.json"
+
+- name: Virtuelle Umgebung erstellen
+  ansible.builtin.command: python3 -m venv {{ release_dir }}/venv
+  args:
+    creates: "{{ release_dir }}/venv/bin/pip"
+
+- name: Offline aus dem Wheelhouse installieren
+  ansible.builtin.command: >-
+    {{ release_dir }}/venv/bin/pip install --no-index
+    --find-links {{ release_dir }}/wheelhouse {{ app_name }}=={{ app_version }}
+  args:
+    creates: "{{ release_dir }}/venv/bin/{{ app_name }}"
+
+# Konfiguration liegt beim Release: ein Rollback bringt auch die alte Konfiguration zurueck.
+- name: Konfiguration schreiben
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: "{{ release_dir }}/app.env"
+    mode: "0640"
+  register: config
+
+- name: Steuerskript installieren
+  ansible.builtin.template:
+    src: appctl.sh.j2
+    dest: "{{ app_base_dir }}/bin/appctl"
+    mode: "0750"
+
+- name: Aktuelle Version merken
+  ansible.builtin.stat:
+    path: "{{ current_link }}"
+  register: current
+
+- name: Aktivieren mit automatischem Rollback
+  block:
+    - name: Symlink auf neues Release setzen
+      ansible.builtin.file:
+        src: "{{ release_dir }}"
+        dest: "{{ current_link }}"
+        state: link
+      register: switch
+
+    - name: Laeuft die Anwendung?
+      ansible.builtin.command: "{{ app_base_dir }}/bin/appctl status"
+      register: running
+      changed_when: false
+      failed_when: false
+
+    - name: Neustart nur bei Aenderung
+      ansible.builtin.command: "{{ app_base_dir }}/bin/appctl restart"
+      when: switch.changed or config.changed or running.rc != 0
+      changed_when: true
+
+    - name: Auf gesunde Anwendung in der neuen Version warten
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/health"
+        return_content: true
+      register: health
+      until: health.status == 200 and health.json.version == app_version
+      retries: "{{ health_retries }}"
+      delay: 2
+
+  rescue:
+    - name: Zurueck auf das vorherige Release
+      ansible.builtin.file:
+        src: "{{ current.stat.lnk_source }}"
+        dest: "{{ current_link }}"
+        state: link
+      when: current.stat.exists and current.stat.lnk_source != release_dir
+
+    - name: Anwendung mit dem vorherigen Release neu starten
+      ansible.builtin.command: "{{ app_base_dir }}/bin/appctl restart"
+      when: current.stat.exists and current.stat.lnk_source != release_dir
+      changed_when: true
+
+    - name: Pruefen, ob das vorherige Release wieder gesund ist
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/health"
+      register: restored
+      until: restored.status == 200
+      retries: "{{ health_retries }}"
+      delay: 2
+      when: current.stat.exists and current.stat.lnk_source != release_dir
+
+    - name: Deployment als fehlgeschlagen melden
+      ansible.builtin.fail:
+        msg: >-
+          Release {{ app_version }} war nicht gesund.
+          {{ 'Rollback auf ' ~ (current.stat.lnk_source | basename)
+             if current.stat.exists and current.stat.lnk_source != release_dir
+             else 'Kein frueheres Release vorhanden.' }}
+
+- name: Releases auflisten
+  ansible.builtin.find:
+    paths: "{{ app_base_dir }}/releases"
+    file_type: directory
+  register: releases
+
+- name: Alte Releases entfernen (das aktive bleibt immer)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (releases.files | sort(attribute='mtime', reverse=true) | map(attribute='path')
+        | reject('equalto', release_dir) | list)[(keep_releases | int - 1):] }}

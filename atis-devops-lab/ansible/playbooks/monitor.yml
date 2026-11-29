@@ -1,0 +1,26 @@
+---
+- name: Zustand der Kundensysteme pruefen
+  hosts: "{{ target | default('all') }}"
+  gather_facts: false
+  vars:
+    disk_limit_percent: 90
+  tasks:
+    - name: Health abfragen
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/health"
+        return_content: true
+      register: health
+
+    - name: Plattenbelegung lesen
+      ansible.builtin.command: df --output=pcent {{ app_base_dir }}
+      register: disk
+      changed_when: false
+
+    - name: Schwellwerte pruefen
+      ansible.builtin.assert:
+        that:
+          - health.json.status == 'ok'
+          - (disk.stdout_lines[-1] | trim | replace('%', '') | int) < (disk_limit_percent | int)
+        success_msg: >-
+          {{ inventory_hostname }}: Version {{ health.json.version }},
+          Platte {{ disk.stdout_lines[-1] | trim }}

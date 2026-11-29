@@ -1,0 +1,5 @@
+nexus_url: http://nexus:8081
+nexus_repo: app-releases
+app_port: 8000
+app_base_dir: /opt/atis-demo
+ansible_user: deploy

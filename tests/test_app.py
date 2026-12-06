@@ -24,7 +24,7 @@ def test_health_ok(monkeypatch):
     assert json.loads(res["body"])["status"] == "ok"
 
 
-def test_health_broken(monkeypatch):
+def test_health_broken(monkeypatch): 
     monkeypatch.setenv("APP_FORCE_UNHEALTHY", "1")
     assert get("/health")["status"] == 503
 

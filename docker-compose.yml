@@ -28,7 +28,7 @@ services:
       - jenkins_home:/var/jenkins_home
       - ./jenkins/jenkins.yaml:/run/lab/jenkins.yaml:ro
       - ./secrets/deploy_key:/run/lab/deploy_key:ro
-      - ./:/repo:ro
+      - ./:/repo:ro 
 
   nexus:
     image: ${NEXUS_IMAGE:-sonatype/nexus3:latest}

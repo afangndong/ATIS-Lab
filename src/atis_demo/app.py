@@ -52,7 +52,7 @@ def metrics():
 
 @app.get("/api/ping")
 def ping():
-    return {"pong": True}
+    return {"pong": True} 
 
 
 

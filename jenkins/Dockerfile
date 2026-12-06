@@ -1,7 +1,7 @@
 ARG JENKINS_IMAGE=jenkins/jenkins:lts-jdk21
 FROM ${JENKINS_IMAGE}
 
-USER root
+USER root 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv openssh-client \
  && rm -rf /var/lib/apt/lists/* \

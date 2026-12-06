@@ -29,7 +29,7 @@ cleanup-dry:    ## Zeigt, welche alten Releases geloescht wuerden
 
 logs:
 	docker compose logs -f --tail=100
-
+ 
 ps:
 	docker compose ps
 
